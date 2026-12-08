@@ -45,7 +45,7 @@ esbuild.buildSync({
 function run(input, parameters) {
   ObjC.import("Foundation");
   if (!input || input.length !== 1) {
-    throw new Error("Select exactly one PDF file or one folder in Finder.");
+    throw new Error("Select exactly one supported file or one folder in Finder.");
   }
   var item = input[0];
   var posixPath;
@@ -61,7 +61,7 @@ function run(input, parameters) {
   var response = JxaAnyDoc.run([posixPath]);
   var result = JSON.parse(response);
   if (result.failureCount) {
-    throw new Error("AnyDoc failed converting " + result.failureCount + " PDF(s): " +
+    throw new Error("AnyDoc failed converting " + result.failureCount + " file(s): " +
       JSON.stringify(result.failures));
   }
   return input;

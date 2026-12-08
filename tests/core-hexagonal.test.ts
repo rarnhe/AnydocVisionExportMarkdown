@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import ts from "typescript";
+import { requireCocoa } from "../src/adapters/cocoa-bridge";
+import { createCocoaFilePort } from "../src/adapters/cocoa-fs";
+import { createNodeJxaOcrPort } from "../src/adapters/node-ocr-bridge";
 import { createAnyDocConverter, type AnyDocAssets, type DocumentConverter } from "../src/core/engine";
 import { planConversions, processInputs } from "../src/core/processor";
 import type { OcrPort } from "../src/ports/ocr-port";
-import { utf8Decode, utf8Encode } from "../src/shared/polyfills";
+import { installAnyDocPolyfills, utf8Decode, utf8Encode } from "../src/shared/polyfills";
 import { basename, dirname, join, normalize, relativePath } from "../src/shared/posix-path";
 import { createMemoryFilePort } from "./memory-file-port";
 
@@ -99,7 +103,7 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
         const target = resolveLayerTarget(file, spec);
         assert.ok(target && target.startsWith("shared/"), `${relPath} may only import shared/: ${spec}`);
       }
-      for (const forbidden of ["ObjC", "process", "Buffer", "require"]) {
+      for (const forbidden of ["ObjC", "$", "process", "Buffer", "require"]) {
         assert.ok(!identifiers.has(forbidden), `${relPath} must not reference ${forbidden}`);
       }
     } else if (layer === "ports") {
@@ -108,7 +112,7 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
         const target = resolveLayerTarget(file, spec);
         assert.ok(target && target.startsWith("ports/"), `${relPath} may only import ports/: ${spec}`);
       }
-      for (const forbidden of ["ObjC", "process", "Buffer", "require"]) {
+      for (const forbidden of ["ObjC", "$", "process", "Buffer", "require"]) {
         assert.ok(!identifiers.has(forbidden), `${relPath} must not reference ${forbidden}`);
       }
     } else if (layer === "core") {
@@ -123,7 +127,7 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
           `${relPath} may only import core/, ports/, or shared/: ${spec}`
         );
       }
-      for (const forbidden of ["ObjC", "process", "Buffer", "require"]) {
+      for (const forbidden of ["ObjC", "$", "process", "Buffer", "require"]) {
         assert.ok(!identifiers.has(forbidden), `${relPath} must not reference ${forbidden}`);
       }
     } else if (layer === "adapters") {
@@ -160,7 +164,9 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
         }
       }
       if (isNode) {
-        assert.ok(!identifiers.has("ObjC"), `${relPath} must not reference ObjC`);
+        for (const forbidden of ["ObjC", "$"]) {
+          assert.ok(!identifiers.has(forbidden), `${relPath} must not reference ${forbidden}`);
+        }
       }
     } else if (layer === "hosts") {
       if (relPath === "hosts/jxa.ts") {
@@ -180,8 +186,14 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
             assert.ok(!target.startsWith("adapters/cocoa-") && target !== "hosts/jxa", `${relPath} forbids ${target}`);
           }
         }
-        assert.ok(!identifiers.has("ObjC"), `${relPath} must not reference ObjC`);
+        for (const forbidden of ["ObjC", "$"]) {
+          assert.ok(!identifiers.has(forbidden), `${relPath} must not reference ${forbidden}`);
+        }
+      } else {
+        assert.fail(`Unexpected host file ${relPath}`);
       }
+    } else {
+      assert.fail(`Unexpected top-level src layer in ${relPath}`);
     }
   }
 });
@@ -407,3 +419,289 @@ test("createAnyDocConverter keeps state isolated per converter instance with zer
   assert.equal(converterA.getInitializationCount(), 0);
   assert.equal(converterB.getInitializationCount(), 0);
 });
+
+test("installAnyDocPolyfills installs working TextDecoder, TextEncoder, and crypto shims when absent", () => {
+  const keys = ["TextDecoder", "TextEncoder", "crypto"] as const;
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of keys) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    delete (globalThis as any)[key];
+  }
+
+  try {
+    installAnyDocPolyfills();
+
+    const ShimEncoder = (globalThis as any).TextEncoder;
+    const ShimDecoder = (globalThis as any).TextDecoder;
+    const shimCrypto = (globalThis as any).crypto;
+
+    assert.equal(typeof ShimEncoder, "function");
+    assert.equal(typeof ShimDecoder, "function");
+    assert.equal(typeof shimCrypto.getRandomValues, "function");
+
+    const encoded = new ShimEncoder().encode("你好🚀");
+    assert.equal(new ShimDecoder("utf-8").decode(encoded), "你好🚀");
+    assert.equal(new ShimDecoder("utf-8").decode(encoded.buffer), "你好🚀");
+
+    // Non-zero byteOffset DataView slicing
+    const padded = new Uint8Array(encoded.length + 4);
+    padded.set(encoded, 2);
+    const slicedView = new DataView(padded.buffer, 2, encoded.length);
+    assert.equal(new ShimDecoder("utf-8").decode(slicedView), "你好🚀");
+    assert.equal(new ShimDecoder("utf-8").decode(undefined), "");
+
+    const withBom = new Uint8Array([0xef, 0xbb, 0xbf, 0x41]);
+    assert.equal(new ShimDecoder("utf-8", { ignoreBOM: true }).decode(withBom), "\ufeffA");
+    assert.throws(
+      () => new ShimDecoder("utf-8", { fatal: true }).decode(new Uint8Array([0xff])),
+      TypeError
+    );
+
+    const randomBuf = new Uint8Array(8);
+    const returned = shimCrypto.getRandomValues(randomBuf);
+    assert.equal(returned, randomBuf);
+    assert.equal(returned.length, 8);
+  } finally {
+    for (const key of keys) {
+      const desc = saved.get(key);
+      if (desc) {
+        Object.defineProperty(globalThis, key, desc);
+      } else {
+        delete (globalThis as any)[key];
+      }
+    }
+  }
+});
+
+test("createNodeJxaOcrPort handles missing bundle, noisy JSON output, blank skips, metadata mismatches, and path traversal", () => {
+  const missingPort = createNodeJxaOcrPort("/tmp/nonexistent-anydoc-bundle-does-not-exist.js");
+  assert.throws(
+    () => missingPort.ocrImage("/tmp/sample.png"),
+    /Native Vision OCR in Node requires the JXA bundle; run npm run build first/
+  );
+
+  const fixtureDir = mkdtempSync(path.join(os.tmpdir(), "anydoc-ocr-bridge-test-"));
+  try {
+    const outsideDir = path.join(fixtureDir, "outside");
+    const helperScript = path.join(fixtureDir, "fake-jxa.cjs");
+    const outsideOutput = path.join(outsideDir, "escaped.md");
+    writeFileSync(
+      helperScript,
+      `
+const fs = require("node:fs");
+const source = process.argv[2];
+const mode = fs.readFileSync(source, "utf8").trim();
+const outMd = source.replace(/\\.[^.]+$/, ".md");
+
+if (mode === "ok-image") {
+  fs.writeFileSync(outMd, "# Image OCR\\n");
+  console.log("diagnostic line before JSON");
+  console.log(JSON.stringify({
+    schema: 1,
+    runtime: "JXA",
+    mode: "single-process",
+    wasmInitializationCount: 0,
+    discoveredCount: 1,
+    conversionCount: 1,
+    conversions: [{ input: source, output: outMd, markdownCharacters: 12, note: "contains {braces} and \\"quotes\\"" }],
+    skippedCount: 0,
+    skipped: [],
+    failureCount: 0,
+    failures: []
+  }, null, 2));
+} else if (mode === "ok-pdf") {
+  fs.writeFileSync(outMd, "# Recovered PDF\\n");
+  console.log(JSON.stringify({
+    schema: 1,
+    runtime: "JXA",
+    mode: "single-process",
+    wasmInitializationCount: 1,
+    discoveredCount: 1,
+    conversionCount: 1,
+    conversions: [{
+      input: source,
+      output: outMd,
+      markdownCharacters: 16,
+      ocrRecovery: { code: "needsOcr", pages: [2, 4], pageCount: 5 }
+    }],
+    skippedCount: 0,
+    skipped: [],
+    failureCount: 0,
+    failures: []
+  }));
+} else if (mode === "blank") {
+  console.log(JSON.stringify({
+    schema: 1,
+    runtime: "JXA",
+    mode: "single-process",
+    wasmInitializationCount: 0,
+    discoveredCount: 1,
+    conversionCount: 0,
+    conversions: [],
+    skippedCount: 1,
+    skipped: [{ input: source, output: outMd }],
+    failureCount: 0,
+    failures: []
+  }));
+} else if (mode === "bad-meta") {
+  fs.writeFileSync(outMd, "# Bad meta\\n");
+  console.log(JSON.stringify({
+    schema: 1,
+    runtime: "JXA",
+    mode: "single-process",
+    wasmInitializationCount: 1,
+    discoveredCount: 1,
+    conversionCount: 1,
+    conversions: [{
+      input: source,
+      output: outMd,
+      markdownCharacters: 11,
+      ocrRecovery: { code: "needsOcr", pages: [1], pageCount: 5 }
+    }],
+    skippedCount: 0,
+    skipped: [],
+    failureCount: 0,
+    failures: []
+  }));
+} else if (mode === "traversal") {
+  console.log(JSON.stringify({
+    schema: 1,
+    runtime: "JXA",
+    mode: "single-process",
+    wasmInitializationCount: 0,
+    discoveredCount: 1,
+    conversionCount: 1,
+    conversions: [{ input: source, output: ${JSON.stringify(outsideOutput)}, markdownCharacters: 5 }],
+    skippedCount: 0,
+    skipped: [],
+    failureCount: 0,
+    failures: []
+  }));
+}
+`,
+      "utf8"
+    );
+
+    const ocrPort = createNodeJxaOcrPort({
+      bundlePath: helperScript,
+      command: process.execPath,
+      commandArgs: []
+    });
+
+    const imgOk = path.join(fixtureDir, "ok.png");
+    writeFileSync(imgOk, "ok-image");
+    assert.equal(ocrPort.ocrImage(imgOk), "# Image OCR\n");
+
+    const pdfOk = path.join(fixtureDir, "ok.pdf");
+    writeFileSync(pdfOk, "ok-pdf");
+    assert.equal(
+      ocrPort.recoverPdf(pdfOk, { pages: [2, 4], pageCount: 5 }, () => ""),
+      "# Recovered PDF\n"
+    );
+
+    const imgBlank = path.join(fixtureDir, "blank.png");
+    writeFileSync(imgBlank, "blank");
+    assert.equal(ocrPort.ocrImage(imgBlank), "");
+
+    const pdfBadMeta = path.join(fixtureDir, "bad.pdf");
+    writeFileSync(pdfBadMeta, "bad-meta");
+    assert.throws(
+      () => ocrPort.recoverPdf(pdfBadMeta, { pages: [2, 4], pageCount: 5 }, () => ""),
+      /JXA recovery metadata mismatch/
+    );
+
+    const imgTraversal = path.join(fixtureDir, "traversal.png");
+    writeFileSync(imgTraversal, "traversal");
+    assert.throws(
+      () => ocrPort.ocrImage(imgTraversal),
+      /outside its temporary directory/
+    );
+  } finally {
+    rmSync(fixtureDir, { recursive: true, force: true });
+  }
+});
+
+test("cocoa-bridge and cocoa-fs handle missing bridge, 0-byte and short files, and overwrite protection", () => {
+  assert.throws(() => requireCocoa("Foundation"), /JXA Objective-C bridge unavailable/);
+
+  const savedObjC = (globalThis as any).ObjC;
+  const savedDollar = (globalThis as any).$;
+  try {
+    const existingFiles = new Map<string, string>([
+      ["/root/empty.csv", ""],
+      ["/root/tiny.csv", "YSxi"], // "a,b"
+      ["/root/exist.md", "b2xk"]
+    ]);
+    const dirs = new Map<string, string[]>([["/root", ["empty.csv", "tiny.csv", "sub"]]]);
+    dirs.set("/root/sub", []);
+
+    (globalThis as any).ObjC = {
+      import(_framework: string) {},
+      unwrap(v: any) {
+        return v;
+      }
+    };
+    (globalThis as any).$ = {
+      NSFileType: "NSFileType",
+      NSFileTypeDirectory: "NSFileTypeDirectory",
+      NSFileTypeRegular: "NSFileTypeRegular",
+      NSFileTypeSymbolicLink: "NSFileTypeSymbolicLink",
+      NSUTF8StringEncoding: 4,
+      NSDictionary: { dictionary: {} },
+      NSString: {
+        stringWithString: (s: string) => ({
+          toString: () => s,
+          dataUsingEncoding: () => s
+        })
+      },
+      NSData: {
+        dataWithContentsOfFile: (p: any) => {
+          const pathStr = String(p);
+          if (!existingFiles.has(pathStr)) return null;
+          const b64 = existingFiles.get(pathStr)!;
+          return {
+            length: b64 === "" ? 0 : Buffer.from(b64, "base64").length,
+            base64EncodedStringWithOptions: () => b64
+          };
+        }
+      },
+      NSFileManager: {
+        defaultManager: {
+          attributesOfItemAtPathError: (p: any) => {
+            const pathStr = String(p);
+            if (dirs.has(pathStr)) return { NSFileType: "NSFileTypeDirectory" };
+            if (existingFiles.has(pathStr)) return { NSFileType: "NSFileTypeRegular" };
+            return null;
+          },
+          contentsOfDirectoryAtPathError: (p: any) =>
+            dirs.get(String(p).replace(/\/+$/, "") || "/") ?? null,
+          createFileAtPathContentsAttributes: (p: any, data: any) => {
+            existingFiles.set(String(p), Buffer.from(String(data)).toString("base64"));
+            return true;
+          },
+          createDirectoryAtPathWithIntermediateDirectoriesAttributesError: (p: any) => {
+            dirs.set(String(p), []);
+            return true;
+          }
+        }
+      }
+    };
+
+    const port = createCocoaFilePort();
+    assert.deepEqual(port.readBytes("/root/empty.csv"), new Uint8Array(0));
+    assert.deepEqual(port.readBytes("/root/tiny.csv"), new Uint8Array([97, 44, 98]));
+    assert.throws(() => port.readBytes("/root/missing.csv"), /Cannot read file/);
+    assert.deepEqual(port.listEntries("/root/"), [
+      { name: "empty.csv", kind: "file" },
+      { name: "tiny.csv", kind: "file" },
+      { name: "sub", kind: "directory" }
+    ]);
+    assert.throws(() => port.writeText("/root/exist.md", "new"), /Markdown already exists/);
+  } finally {
+    if (savedObjC === undefined) delete (globalThis as any).ObjC;
+    else (globalThis as any).ObjC = savedObjC;
+    if (savedDollar === undefined) delete (globalThis as any).$;
+    else (globalThis as any).$ = savedDollar;
+  }
+});
+

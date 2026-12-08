@@ -1,4 +1,5 @@
 import { decodeBase64 } from "../shared/base64";
+import { join } from "../shared/posix-path";
 import type { EntryKind, FilePort } from "../ports/file-port";
 import { ns, requireCocoa, unwrap, unwrapString } from "./cocoa-bridge";
 
@@ -32,7 +33,7 @@ export function createCocoaFilePort(): FilePort {
       if (!Array.isArray(names)) throw new Error("Unexpected Foundation directory listing: " + path);
       for (const item of names) {
         const name = typeof item === "string" ? item : unwrapString(item);
-        found.push({ name, kind: stat(path.replace(/\/+$/, "") + "/" + name) as EntryKind });
+        found.push({ name, kind: stat(join(path, name)) as EntryKind });
       }
       return found;
     },

@@ -98,7 +98,7 @@ export function createCocoaOcrBackend(): NativeOcrBackend {
             throw new Error("PDFKit cannot split text pages " + startPage + "-" + endPage);
           }
           const data = $.NSData.dataWithContentsOfFile(ns(pdfPath));
-          if (!data) throw new Error("Cannot read temporary PDF " + pdfPath);
+          if (!data || Number(data.length) === 0) throw new Error("Cannot read temporary PDF " + pdfPath);
           return decodeBase64(unwrapString(data.base64EncodedStringWithOptions(0)));
         },
         close(): void {

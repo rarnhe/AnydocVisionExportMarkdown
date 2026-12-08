@@ -2,14 +2,15 @@
   "name": "anydoc-vision-export-markdown",
   "version": "2.0.0",
   "private": true,
-  "description": "macOS PDF to Markdown using JXA, Objective-C Foundation and a singleton WebAssembly engine",
+  "description": "macOS multi-format document and image to Markdown converter using JXA, Objective-C Foundation/PDFKit/Vision and AnyDoc WebAssembly",
   "scripts": {
     "build": "node build.js",
     "convert:node": "tsx src/hosts/node.ts",
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && npm run test:probes && npm run test:directory",
-    "test:unit": "tsx --test tests/unit.test.ts tests/core-hexagonal.test.ts",
+    "test:unit": "tsx --test tests/unit.test.ts tests/core-hexagonal.test.ts tests/needs-ocr.test.ts tests/vision-ocr.test.ts",
     "test:probes": "tsx tests/run-probes.ts",
+    "test:formats": "tsx tests/run-formats.ts",
     "test:directory": "tsx tests/run-directory.ts",
     "test:ocr": "tsx tests/run-ocr.ts",
     "doctor": "node tests/doctor.cjs"

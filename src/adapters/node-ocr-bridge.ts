@@ -9,20 +9,28 @@ import type { OcrPort, OcrRequest } from "../ports/ocr-port";
  * to the already-built JXA host; Node keeps its own single AnyDoc WASM instance.
  * The helper runs in a separate JXA process and returns its Markdown via a temp file.
  */
+export interface NodeJxaOcrOptions {
+  bundlePath?: string;
+  command?: string;
+  commandArgs?: string[];
+}
+
 function recoverWithJxaBridge(
   input: string,
   request: OcrRequest | null,
-  bundlePath?: string
+  options: NodeJxaOcrOptions
 ): string {
-  const bundle = bundlePath ?? path.resolve(process.cwd(), "dist/anydoc-wasm.osascript.js");
+  const bundle = options.bundlePath ?? path.resolve(process.cwd(), "dist/anydoc-wasm.osascript.js");
   if (!existsSync(bundle)) {
     throw new Error("Native Vision OCR in Node requires the JXA bundle; run npm run build first");
   }
+  const command = options.command ?? "osascript";
+  const commandArgs = options.commandArgs ?? ["-l", "JavaScript"];
   const temp = mkdtempSync(path.join(os.tmpdir(), "anydoc-node-ocr-"));
   try {
     const source = path.join(temp, "input" + path.extname(input).toLowerCase());
     copyFileSync(input, source);
-    const run = spawnSync("osascript", ["-l", "JavaScript", bundle, source], {
+    const run = spawnSync(command, [...commandArgs, bundle, source], {
       encoding: "utf8",
       timeout: 900000,
       maxBuffer: 32 * 1024 * 1024
@@ -107,17 +115,19 @@ function recoverWithJxaBridge(
   }
 }
 
-export function createNodeJxaOcrPort(bundlePath?: string): OcrPort {
+export function createNodeJxaOcrPort(options?: string | NodeJxaOcrOptions): OcrPort {
+  const resolvedOptions: NodeJxaOcrOptions =
+    typeof options === "string" ? { bundlePath: options } : (options ?? {});
   return {
     ocrImage(inputPath: string): string {
-      return recoverWithJxaBridge(inputPath, null, bundlePath);
+      return recoverWithJxaBridge(inputPath, null, resolvedOptions);
     },
     recoverPdf(
       inputPath: string,
       request: OcrRequest,
       _convertPdfBytes: (bytes: Uint8Array) => string
     ): string {
-      return recoverWithJxaBridge(inputPath, request, bundlePath);
+      return recoverWithJxaBridge(inputPath, request, resolvedOptions);
     }
   };
 }

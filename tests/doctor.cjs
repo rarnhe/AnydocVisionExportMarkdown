@@ -6,7 +6,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const required = [
   "build.js", "package.json", "package-lock.json", "tsconfig.json",
-  "src/hosts/node.ts", "src/hosts/node-assets.ts", "src/hosts/jxa.ts",
+  "src/hosts/node.ts", "src/hosts/jxa.ts",
   "src/adapters/node-fs.ts", "src/adapters/node-ocr-bridge.ts",
   "src/adapters/cocoa-bridge.ts", "src/adapters/cocoa-fs.ts", "src/adapters/cocoa-ocr.ts",
   "src/core/engine.ts", "src/core/needs-ocr.ts", "src/core/ocr-recovery.ts", "src/core/processor.ts",

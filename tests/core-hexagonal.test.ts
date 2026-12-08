@@ -179,7 +179,7 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
         for (const forbidden of ["process", "Buffer", "require"]) {
           assert.ok(!identifiers.has(forbidden), `${relPath} must not reference ${forbidden}`);
         }
-      } else if (relPath.startsWith("hosts/node")) {
+      } else if (relPath === "hosts/node.ts") {
         for (const spec of specifiers) {
           const target = resolveLayerTarget(file, spec);
           if (target) {
@@ -190,12 +190,18 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
           assert.ok(!identifiers.has(forbidden), `${relPath} must not reference ${forbidden}`);
         }
       } else {
-        assert.fail(`Unexpected host file ${relPath}`);
+        assert.fail(`Unexpected host file ${relPath}; src/hosts/ may only contain jxa.ts and node.ts`);
       }
     } else {
       assert.fail(`Unexpected top-level src layer in ${relPath}`);
     }
   }
+
+  const hostFiles = files
+    .map((f) => path.relative(SRC, f).replace(/\\/g, "/"))
+    .filter((rel) => rel.startsWith("hosts/"))
+    .sort();
+  assert.deepEqual(hostFiles, ["hosts/jxa.ts", "hosts/node.ts"]);
 });
 
 test("posix-path utilities normalize, join, dirname, basename, and check relative containment", () => {
@@ -704,4 +710,15 @@ test("cocoa-bridge and cocoa-fs handle missing bridge, 0-byte and short files, a
     else (globalThis as any).$ = savedDollar;
   }
 });
+
+test("src/hosts/node.ts exports loadPackageAssets without executing CLI on import", async () => {
+  const prevExitCode = process.exitCode;
+  const { loadPackageAssets } = await import("../src/hosts/node");
+  assert.equal(process.exitCode, prevExitCode);
+  const { wasmBytes, glueCode } = loadPackageAssets();
+  assert.ok(wasmBytes.length > 100_000);
+  assert.deepEqual(Array.from(wasmBytes.subarray(0, 4)), [0, 97, 115, 109]);
+  assert.match(glueCode, /\bWasmGlue\b/);
+});
+
 

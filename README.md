@@ -94,9 +94,8 @@ src/
 │   ├── cocoa-ocr.ts       # JXA PDFKit + macOS Vision 原生原子能力适配器
 │   ├── node-fs.ts         # Node FS 文件系统适配器
 │   └── node-ocr-bridge.ts # Node 通过独立 JXA 子进程委托 Vision OCR 的适配器
-├── hosts/                 # 宿主组合根入口（负责装配端口与适配器）
-│   ├── node.ts            # Node/tsx CLI 薄组合根入口
-│   ├── node-assets.ts     # Node 开发/构建时 WASM 与 Glue 资产加载
+├── hosts/                 # 宿主组合根入口（仅含 node.ts 与 jxa.ts）
+│   ├── node.ts            # Node/tsx CLI 组合根入口及开发/构建期 WASM/Glue 资产加载
 │   └── jxa.ts             # JXA 交付薄组合根入口
 └── shared/                # 零平台、零业务语义的通用纯工具与垫片
     ├── base64.ts          # 便携 Base64 解码器
@@ -112,7 +111,7 @@ src/
 - `ports/`：仅可引用 `ports/`，只定义抽象接口与数据结构，不含平台实现。
 - `core/`：仅可引用 `core/`、`ports/`、`shared/`，严禁依赖 `adapters/`、`hosts/` 或任何平台 API；适合文档转换策略、命名与流程编排。
 - `adapters/`：仅可引用 `ports/`、`shared/`、同平台 `adapters/`（`cocoa-*` 与 `node-*` 相互隔离）及对应原生 API，严禁反向导入 `core/` 或 `hosts/`。
-- `hosts/`：作为最外层组合根装配适配器并注入 `core/`（`hosts/jxa.ts` 禁止引用任何 Node 专有模块；`hosts/node*.ts` 禁止引用任何 Cocoa/JXA 模块）。
+- `hosts/`：仅包含 `node.ts` 与 `jxa.ts` 两个宿主组合根，负责装配适配器并注入 `core/`（`hosts/jxa.ts` 禁止引用任何 Node 专有模块；`hosts/node.ts` 禁止引用任何 Cocoa/JXA 模块）。
 
 `tests/core-hexagonal.test.ts` 通过 TypeScript AST 对 `src/**/*.ts` 全树执行自动化依赖守卫，确保上述边界在 CI 中强制生效。
 

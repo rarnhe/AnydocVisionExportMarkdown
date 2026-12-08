@@ -11,7 +11,7 @@ const path = require("node:path");
 const esbuild = require("esbuild");
 const root = __dirname;
 require("tsx/cjs");
-const {wasmBytes, glueCode} = require("./src/hosts/node-assets.ts").loadPackageAssets();
+const {wasmBytes, glueCode} = require("./src/hosts/node.ts").loadPackageAssets();
 const outDir = path.join(root, "dist");
 fs.mkdirSync(outDir, {recursive: true});
 const common = {

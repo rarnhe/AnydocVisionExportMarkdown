@@ -80,17 +80,24 @@ npx --no-install tsx src/hosts/node.ts ./tests
 ```text
 src/
 ├── core/
-│   ├── engine.ts         # 真实 WASM 实例单例及 PDF → Markdown
-│   └── processor.ts      # 单 PDF 命名、单目录递归、编号、任务执行
-├── ports/file-port.ts    # 宿主无关的文件系统接口
+│   ├── engine.ts         # 真实 WASM 实例工厂（DocumentConverter）及文档 → Markdown
+│   ├── needs-ocr.ts      # needsOcr 错误解析与文本/OCR 分段规划
+│   ├── ocr-recovery.ts   # OCR 行/分页合并编排与 NativeOcrBackend → OcrPort 适配
+│   └── processor.ts      # 单文件命名、单目录递归、防覆盖编号、任务执行
+├── ports/
+│   ├── file-port.ts      # 宿主无关的文件系统接口
+│   └── ocr-port.ts       # 宿主无关的 OCR 与混合 PDF 恢复接口
 ├── adapters/
-│   ├── node-fs.ts        # Node FS
-│   └── cocoa-fs.ts       # JXA Foundation
+│   ├── cocoa-bridge.ts   # JXA Objective-C 桥接公共辅助
+│   ├── cocoa-fs.ts       # JXA Foundation 文件系统实现
+│   ├── cocoa-ocr.ts      # JXA PDFKit + macOS Vision 原生原子能力实现
+│   ├── node-fs.ts        # Node FS 文件系统实现
+│   └── node-ocr-bridge.ts # Node 通过独立 JXA 子进程委托 Vision OCR
 ├── hosts/
-│   ├── node.ts           # Node/tsx 入口；复杂 PDF 通过 JXA 调用原生 Vision
+│   ├── node.ts           # Node/tsx 薄组合根入口
 │   ├── node-assets.ts    # Node 构建时 WASM / Glue 资产加载
-│   └── jxa.ts            # JXA 交付入口
-└── shared/               # base64、运行时 polyfills
+│   └── jxa.ts            # JXA 交付薄组合根入口
+└── shared/               # base64、chunked UTF-8 polyfills、posix-path
 ```
 
 `build.js` 将 WASM 二进制和 wasm-bindgen Glue 打包进 `dist/anydoc-wasm.osascript.js`；PDF 仅在运行时读取。目录转换中 WASM 每进程只初始化一次，按发现的 PDF 顺序逐一转换；不提供多个独立 PDF 路径的串行入口。
@@ -136,7 +143,9 @@ macOS CI 除了直接以 `osascript` 执行 Automator 脚本外，还通过临�
 ## 多格式输入与 PDF OCR 恢复
 
 - 单文件及目录递归输入支持 AnyDoc 的全部格式：Word（`.doc`、`.docx`、`.docm`）；PowerPoint（`.ppt`、`.pps`、`.pot`、`.pptx`、`.pptm`、`.ppsx`、`.ppsm`）；Excel（`.xls`、`.xlsx`、`.xlsm`、`.xlsb`）；OpenDocument（`.odt`、`.ods`、`.odp`）；RTF（`.rtf`）；EPUB（`.epub`）；CSV（`.csv`）；PDF（`.pdf`）。扩展名大小写不敏感。
-- PDF 首先使用一次 AnyDoc WASM；仅在返回 `needsOcr` 时，根据错误中的 `code`、`pages`、`pageCount`（也兼容 `pages 12, 17, 20-56 of 56 need OCR` 文本形式）进入恢复流程。\n- JXA 使用原生 PDFKit 将连续文本页切成 PDF、将扫描页渲染为图像，再分别调用 AnyDoc 和 macOS Vision OCR，最后按原始页码合并 Markdown 并清理临时文件。\n- Node 开发模式遇到混合 PDF 时，将 PDFKit/Vision 原生工作委托给独立 `osascript` JXA 进程；Node 自身的 AnyDoc WASM 单例仍只初始化一次。Node 和 JXA 均需在 macOS 上运行；Node 回退前需先 `npm run build`。
+- PDF 首先使用一次 AnyDoc WASM；仅在返回 `needsOcr` 时，根据错误中的 `code`、`pages`、`pageCount`（也兼容 `pages 12, 17, 20-56 of 56 need OCR` 文本形式）进入恢复流程。
+- JXA 使用原生 PDFKit 将连续文本页切成 PDF、将扫描页渲染为图像，再分别调用 AnyDoc 和 macOS Vision OCR，最后按原始页码合并 Markdown 并清理临时文件。
+- Node 开发模式遇到混合 PDF 时，将 PDFKit/Vision 原生工作委托给独立 `osascript` JXA 进程；Node 自身的 AnyDoc WASM 单例仍只初始化一次。Node 和 JXA 均需在 macOS 上运行；Node 回退前需先 `npm run build`。
 - 所有支持格式统一输出原始文件名去掉扩展名后的 `name.md`。如果同一文件夹存在不同格式但同名的文件，目录模式会明确报出输出名称冲突，不会静默覆盖。文件夹输出 `folder_md`、`folder_md 2` 等镜像目录。
 - `tests/chunk_1.pdf` 为纯文本基准；`tests/origin.pdf` 为 56 页混合 OCR 基准；`tests/chunk_2.docx`、`tests/chunk_3.pptx`、`tests/chunk_4.xlsx` 为已提交到仓库的 Office 格式基准；CI 不再动态生成或回写 Office 测试文件。
 - CI 继续使用现有 PDF、DOCX、PPTX、XLSX 基准验证单文件及文件夹 Node/JXA SHA256 一致性（本次不新增格式测试文件或测试代码），并验证混合 PDF 在 Node/JXA 的单文件、混合文件夹及直接递归 `tests/` 输入下 SHA256 一致；同时断言 `ANYDOC_BATCH_JSON` 保留 OCR 的 `code/pages/pageCount`。结果写入 `test_report.md`。

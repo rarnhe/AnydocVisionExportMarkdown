@@ -8,7 +8,7 @@
     "convert:node": "tsx src/hosts/node.ts",
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && npm run test:probes && npm run test:directory",
-    "test:unit": "tsx --test tests/unit.test.ts",
+    "test:unit": "tsx --test tests/unit.test.ts tests/core-hexagonal.test.ts",
     "test:probes": "tsx tests/run-probes.ts",
     "test:directory": "tsx tests/run-directory.ts",
     "test:ocr": "tsx tests/run-ocr.ts",

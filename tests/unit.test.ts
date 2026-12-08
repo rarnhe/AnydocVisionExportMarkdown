@@ -235,3 +235,11 @@ test("same stem across formats gets sequential Markdown names in directory mode"
     rmSync(dir+"_md",{recursive:true,force:true});
   }
 });
+
+test("cocoa-fs adapter handles 0-byte files without enforcing a 5-byte PDF limit", () => {
+  const cocoaFs = readFileSync(path.join(ROOT, "src/adapters/cocoa-fs.ts"), "utf8");
+  assert.doesNotMatch(cocoaFs, /Missing\/empty PDF/);
+  assert.doesNotMatch(cocoaFs, /Number\(data\.length\)\s*<\s*5/);
+  assert.match(cocoaFs, /Number\(data\.length\)\s*===\s*0/);
+});
+

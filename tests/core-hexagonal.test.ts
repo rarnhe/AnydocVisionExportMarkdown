@@ -141,7 +141,10 @@ test("full src tree strictly enforces hexagonal architecture layer boundaries", 
           assert.ok(isNode, `${relPath} must not import ${spec}`);
           continue;
         }
-        assert.notEqual(spec, "esbuild", `${relPath} must not import esbuild`);
+        if (spec === "esbuild") {
+          assert.equal(relPath, "adapters/node-assets.ts", `${relPath} must not import esbuild`);
+          continue;
+        }
         const target = resolveLayerTarget(file, spec);
         assert.ok(target !== null, `${relPath} unexpected bare import: ${spec}`);
         assert.ok(!target.startsWith("core/") && !target.startsWith("hosts/"), `${relPath} must not import ${target}`);
@@ -711,10 +714,11 @@ test("cocoa-bridge and cocoa-fs handle missing bridge, 0-byte and short files, a
   }
 });
 
-test("src/hosts/node.ts exports loadPackageAssets without executing CLI on import", async () => {
-  const prevExitCode = process.exitCode;
-  const { loadPackageAssets } = await import("../src/hosts/node");
-  assert.equal(process.exitCode, prevExitCode);
+test("adapters/node-assets loads WASM/glue while hosts/node.ts remains a minimal composition root", async () => {
+  const nodeHost = readFileSync(path.join(SRC, "hosts/node.ts"), "utf8");
+  assert.doesNotMatch(nodeHost, /isDirectEntry/);
+  assert.doesNotMatch(nodeHost, /esbuild/);
+  const { loadPackageAssets } = await import("../src/adapters/node-assets");
   const { wasmBytes, glueCode } = loadPackageAssets();
   assert.ok(wasmBytes.length > 100_000);
   assert.deepEqual(Array.from(wasmBytes.subarray(0, 4)), [0, 97, 115, 109]);

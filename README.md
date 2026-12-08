@@ -86,16 +86,18 @@ src/
 │   ├── ocr-recovery.ts    # OCR 行/分页合并编排与 NativeOcrBackend → OcrPort 适配
 │   └── processor.ts       # 单文件命名、单目录递归、防覆盖编号、任务执行
 ├── ports/                 # 宿主无关的抽象契约接口
+│   ├── assets-port.ts     # WASM 与 Glue 资产包抽象契约（AnyDocAssets）
 │   ├── file-port.ts       # 文件系统抽象契约（FilePort）
 │   └── ocr-port.ts        # OCR 与混合 PDF 恢复抽象契约（OcrPort / NativeOcrBackend）
 ├── adapters/              # 各运行时平台适配器（仅实现端口与底层原生能力）
 │   ├── cocoa-bridge.ts    # JXA Objective-C 桥接公共辅助
 │   ├── cocoa-fs.ts        # JXA Foundation 文件系统适配器
 │   ├── cocoa-ocr.ts       # JXA PDFKit + macOS Vision 原生原子能力适配器
+│   ├── node-assets.ts     # Node 开发/构建时 WASM 与 Glue 资产加载适配器
 │   ├── node-fs.ts         # Node FS 文件系统适配器
 │   └── node-ocr-bridge.ts # Node 通过独立 JXA 子进程委托 Vision OCR 的适配器
 ├── hosts/                 # 宿主组合根入口（仅含 node.ts 与 jxa.ts）
-│   ├── node.ts            # Node/tsx CLI 组合根入口及开发/构建期 WASM/Glue 资产加载
+│   ├── node.ts            # Node/tsx CLI 薄组合根入口
 │   └── jxa.ts             # JXA 交付薄组合根入口
 └── shared/                # 零平台、零业务语义的通用纯工具与垫片
     ├── base64.ts          # 便携 Base64 解码器

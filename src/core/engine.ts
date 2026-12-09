@@ -1,7 +1,9 @@
-import type { AnyDocAssets } from "../ports/assets-port";
 import { installAnyDocPolyfills } from "../shared/polyfills";
 
-export type { AnyDocAssets };
+export interface AnyDocAssets {
+  readonly wasmBytes: Uint8Array;
+  readonly glueCode: string;
+}
 
 export interface DocumentConverter {
   convert(bytes: Uint8Array, type: string): string;

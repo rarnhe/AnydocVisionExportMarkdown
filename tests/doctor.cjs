@@ -7,10 +7,10 @@ const root = path.resolve(__dirname, "..");
 const required = [
   "build.js", "package.json", "package-lock.json", "tsconfig.json",
   "src/hosts/node.ts", "src/hosts/jxa.ts",
-  "src/adapters/node-assets.ts", "src/adapters/node-fs.ts", "src/adapters/node-ocr-bridge.ts",
+  "src/adapters/node-fs.ts", "src/adapters/node-ocr-bridge.ts",
   "src/adapters/cocoa-bridge.ts", "src/adapters/cocoa-fs.ts", "src/adapters/cocoa-ocr.ts",
   "src/core/engine.ts", "src/core/needs-ocr.ts", "src/core/ocr-recovery.ts", "src/core/processor.ts",
-  "src/ports/assets-port.ts", "src/ports/file-port.ts", "src/ports/ocr-port.ts",
+  "src/ports/file-port.ts", "src/ports/ocr-port.ts",
   "src/shared/base64.ts", "src/shared/polyfills.ts", "src/shared/posix-path.ts",
   "tests/chunk_1.pdf", "tests/chunk_2.docx", "tests/chunk_3.pptx", "tests/chunk_4.xlsx",
   "tests/chunk_6.png", "tests/origin.pdf",

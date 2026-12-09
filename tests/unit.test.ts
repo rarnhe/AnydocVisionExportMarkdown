@@ -97,14 +97,14 @@ test("production JXA entry and Node host share core but not host APIs", () => {
   assert.doesNotMatch(core, /node:fs|ObjC|\.\/cocoa-fs/);
 });
 
-test("build and TSX development use one TypeScript asset loader", () => {
+test("build and Node host independently load pinned AnyDoc WASM assets without leaking to JXA", () => {
   const build = readFileSync(path.join(ROOT, "build.js"), "utf8");
-  const loader = readFileSync(path.join(ROOT, "src/adapters/node-assets.ts"), "utf8");
+  const node = readFileSync(path.join(ROOT, "src/hosts/node.ts"), "utf8");
   const jxa = readFileSync(path.join(ROOT, "src/hosts/jxa.ts"), "utf8");
-  assert.match(build, /require\("tsx\/cjs"\)/);
-  assert.match(build, /src\/adapters\/node-assets\.ts/);
-  assert.match(loader, /require\.resolve\("@firecrawl\/anydoc-wasm"\)/);
-  assert.match(loader, /esbuild\.transformSync/);
+  for (const source of [build, node]) {
+    assert.match(source, /require\.resolve\("@firecrawl\/anydoc-wasm"\)/);
+    assert.match(source, /esbuild\.transformSync/);
+  }
   assert.doesNotMatch(jxa, /node-assets|hosts\/node|node:fs|require\(/);
   assert.equal(statSync(path.join(ROOT, "tests/doctor.cjs")).isFile(), true);
 });

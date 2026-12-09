@@ -1,10 +1,10 @@
 # JXA — macOS 能力边界实测
 
-- 测试时间 (UTC): 2026-11-13T17:16:42.241Z
+- 测试时间 (UTC): 2026-12-09T02:16:22.741Z
 - 系统: ProductName:		macOS; ProductVersion:		26.7.2; BuildVersion:		25G332
-- Node.js: v24.22.2
-- GitHub SHA: dc298545e90b19e78fb900e03be2882c765128ea
-- GitHub Run: 43471158698
+- Node.js: v24.22.3
+- GitHub SHA: 582abd3f210c73335590ec1baa81d6775cee2915
+- GitHub Run: 48211670848
 
 ## 测试状态
 

@@ -1,50 +1,47 @@
-import {decodeBase64} from "../shared/base64";
-import type {FilePort, EntryKind} from "../ports/file-port";
-
-declare const ObjC: any;
-declare const $: any;
-
-function ns(value: string): any { return $.NSString.stringWithString(String(value)); }
-function unwrap(value: any): string { return String(ObjC.unwrap(value)); }
+import { decodeBase64 } from "../shared/base64";
+import { join } from "../shared/posix-path";
+import type { EntryKind, FilePort } from "../ports/file-port";
+import { ns, requireCocoa, unwrap, unwrapString } from "./cocoa-bridge";
 
 /** JXA file-system adapter; the core never accesses Objective-C directly. */
 export function createCocoaFilePort(): FilePort {
-  if (typeof ObjC === "undefined") throw new Error("JXA Objective-C bridge unavailable");
-  ObjC.import("Foundation");
+  const { $ } = requireCocoa("Foundation");
   const manager = $.NSFileManager.defaultManager;
 
   function stat(path: string): EntryKind | "missing" {
     const attrs = manager.attributesOfItemAtPathError(ns(path), null);
     if (!attrs) return "missing";
     // JXA bridges NSDictionary into a plain JS object; objectForKey() may not exist.
-    const properties = ObjC.unwrap(attrs);
+    const properties = unwrap(attrs);
     if (properties == null) return "missing";
-    const nativeType = properties.NSFileType ?? properties[unwrap($.NSFileType)];
-    const type = nativeType ? unwrap(nativeType) : "";
-    if (type === unwrap($.NSFileTypeDirectory)) return "directory";
-    if (type === unwrap($.NSFileTypeRegular)) return "file";
-    if (type === unwrap($.NSFileTypeSymbolicLink)) return "symlink";
+    const nativeType = properties.NSFileType ?? properties[unwrapString($.NSFileType)];
+    const type = nativeType ? unwrapString(nativeType) : "";
+    if (type === unwrapString($.NSFileTypeDirectory)) return "directory";
+    if (type === unwrapString($.NSFileTypeRegular)) return "file";
+    if (type === unwrapString($.NSFileTypeSymbolicLink)) return "symlink";
     return "other";
   }
+
   return {
     stat,
     listEntries(path) {
       const entries = manager.contentsOfDirectoryAtPathError(ns(path), null);
       if (!entries) throw new Error("Cannot enumerate directory: " + path);
-      const found: Array<{name: string; kind: EntryKind}> = [];
+      const found: Array<{ name: string; kind: EntryKind }> = [];
       // NSArray may likewise be bridged to a native JavaScript Array.
-      const names: unknown = ObjC.unwrap(entries);
+      const names: unknown = unwrap(entries);
       if (!Array.isArray(names)) throw new Error("Unexpected Foundation directory listing: " + path);
       for (const item of names) {
-        const name = typeof item === "string" ? item : unwrap(item);
-        found.push({name, kind: stat(path.replace(/\/+$/, "") + "/" + name) as EntryKind});
+        const name = typeof item === "string" ? item : unwrapString(item);
+        found.push({ name, kind: stat(join(path, name)) as EntryKind });
       }
       return found;
     },
     readBytes(path) {
       const data = $.NSData.dataWithContentsOfFile(ns(path));
-      if (!data || Number(data.length) < 5) throw new Error("Missing/empty PDF: " + path);
-      const base64 = ObjC.unwrap(data.base64EncodedStringWithOptions(0));
+      if (!data) throw new Error("Cannot read file: " + path);
+      if (Number(data.length) === 0) return new Uint8Array(0);
+      const base64 = unwrap(data.base64EncodedStringWithOptions(0));
       if (typeof base64 !== "string") throw new Error("NSData Base64 bridge returned non-string");
       return decodeBase64(base64);
     },
@@ -59,7 +56,10 @@ export function createCocoaFilePort(): FilePort {
     },
     ensureDirectory(path) {
       const ok = manager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(
-        ns(path), true, $.NSDictionary.dictionary, null
+        ns(path),
+        true,
+        $.NSDictionary.dictionary,
+        null
       );
       if (!ok) throw new Error("Foundation could not create directory: " + path);
     }

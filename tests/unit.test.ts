@@ -97,15 +97,15 @@ test("production JXA entry and Node host share core but not host APIs", () => {
   assert.doesNotMatch(core, /node:fs|ObjC|\.\/cocoa-fs/);
 });
 
-test("build and TSX development use one TypeScript asset loader", () => {
+test("build and Node host independently load pinned AnyDoc WASM assets without leaking to JXA", () => {
   const build = readFileSync(path.join(ROOT, "build.js"), "utf8");
-  const loader = readFileSync(path.join(ROOT, "src/hosts/node-assets.ts"), "utf8");
+  const node = readFileSync(path.join(ROOT, "src/hosts/node.ts"), "utf8");
   const jxa = readFileSync(path.join(ROOT, "src/hosts/jxa.ts"), "utf8");
-  assert.match(build, /require\("tsx\/cjs"\)/);
-  assert.match(build, /src\/hosts\/node-assets\.ts/);
-  assert.match(loader, /require\.resolve\("@firecrawl\/anydoc-wasm"\)/);
-  assert.match(loader, /esbuild\.transformSync/);
-  assert.doesNotMatch(jxa, /node-assets|node:fs|require\(/);
+  for (const source of [build, node]) {
+    assert.match(source, /require\.resolve\("@firecrawl\/anydoc-wasm"\)/);
+    assert.match(source, /esbuild\.transformSync/);
+  }
+  assert.doesNotMatch(jxa, /node-assets|hosts\/node|node:fs|require\(/);
   assert.equal(statSync(path.join(ROOT, "tests/doctor.cjs")).isFile(), true);
 });
 
@@ -235,3 +235,11 @@ test("same stem across formats gets sequential Markdown names in directory mode"
     rmSync(dir+"_md",{recursive:true,force:true});
   }
 });
+
+test("cocoa-fs adapter handles 0-byte files without enforcing a 5-byte PDF limit", () => {
+  const cocoaFs = readFileSync(path.join(ROOT, "src/adapters/cocoa-fs.ts"), "utf8");
+  assert.doesNotMatch(cocoaFs, /Missing\/empty PDF/);
+  assert.doesNotMatch(cocoaFs, /Number\(data\.length\)\s*<\s*5/);
+  assert.match(cocoaFs, /Number\(data\.length\)\s*===\s*0/);
+});
+

@@ -5,10 +5,18 @@ export interface AnyDocAssets {
   readonly glueCode: string;
 }
 
+export interface DocumentConverter {
+  convert(bytes: Uint8Array, type: string): string;
+  convertPdf(bytes: Uint8Array): string;
+  getInitializationCount(): number;
+}
+
 interface AnyDocGlue {
-  initSync?: (options: {module: WebAssembly.Module}) => unknown;
-  default?: {initSync?: (options: {module: WebAssembly.Module}) => unknown;
-             toMarkdownBytes?: (bytes: Uint8Array, format?: string) => Uint8Array | string};
+  initSync?: (options: { module: WebAssembly.Module }) => unknown;
+  default?: {
+    initSync?: (options: { module: WebAssembly.Module }) => unknown;
+    toMarkdownBytes?: (bytes: Uint8Array, format?: string) => Uint8Array | string;
+  };
   toMarkdownBytes?: (bytes: Uint8Array, format?: string) => Uint8Array | string;
   to_markdown_bytes?: (bytes: Uint8Array, format?: string) => Uint8Array | string;
 }
@@ -31,7 +39,7 @@ export class AnyDocEngine {
     if (typeof init !== "function") throw new Error("AnyDoc wasm-bindgen initSync missing");
     const module = new WebAssembly.Module(wasmBytes);
     // wasm-bindgen initializes the instance and connects imports to the glue.
-    init.call(glue.initSync ? glue : glue.default, {module});
+    init.call(glue.initSync ? glue : glue.default, { module });
     const convert = glue.toMarkdownBytes || glue.to_markdown_bytes || glue.default?.toMarkdownBytes;
     if (typeof convert !== "function") throw new Error("AnyDoc toMarkdownBytes export missing");
     this.convertFn = convert;
@@ -53,21 +61,33 @@ export class AnyDocEngine {
     return markdown;
   }
 
-  convertPdf(bytes: Uint8Array): string { return this.convert(bytes, "pdf"); }
-}
-
-let singleton: AnyDocEngine | undefined;
-let initializationCount = 0;
-
-/** Exactly one compiled WASM + wasm-bindgen instance per running process. */
-export function getAnyDocSingleton(assets: AnyDocAssets): AnyDocEngine {
-  if (!singleton) {
-    singleton = new AnyDocEngine(assets);
-    initializationCount += 1;
+  convertPdf(bytes: Uint8Array): string {
+    return this.convert(bytes, "pdf");
   }
-  return singleton;
 }
 
-export function getWasmInitializationCount(): number {
-  return initializationCount;
+/** Lazy, session-scoped WASM engine wrapper; avoids module-global mutable state. */
+export function createAnyDocConverter(assets: AnyDocAssets): DocumentConverter {
+  let instance: AnyDocEngine | undefined;
+  let initializationCount = 0;
+
+  const getEngine = (): AnyDocEngine => {
+    if (!instance) {
+      instance = new AnyDocEngine(assets);
+      initializationCount += 1;
+    }
+    return instance;
+  };
+
+  return {
+    convert(bytes, type) {
+      return getEngine().convert(bytes, type);
+    },
+    convertPdf(bytes) {
+      return getEngine().convertPdf(bytes);
+    },
+    getInitializationCount() {
+      return initializationCount;
+    }
+  };
 }
